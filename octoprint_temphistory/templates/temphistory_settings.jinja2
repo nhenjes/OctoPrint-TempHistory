@@ -1,0 +1,23 @@
+<h3>Temperature History</h3>
+<form class="form-horizontal" onsubmit="return false;">
+    <div class="control-group">
+        <label class="control-label" for="temphistory_interval">Record every</label>
+        <div class="controls">
+            <div class="input-append">
+                <input id="temphistory_interval" type="number" min="2" max="300" step="1" class="input-mini" data-bind="value: settings.plugins.temphistory.interval">
+                <span class="add-on">seconds</span>
+            </div>
+            <span class="help-block">Readings are averaged over this period. Shorter periods use more storage. Default: 10.</span>
+        </div>
+    </div>
+    <div class="control-group">
+        <label class="control-label" for="temphistory_retention">Keep history for</label>
+        <div class="controls">
+            <div class="input-append">
+                <input id="temphistory_retention" type="number" min="1" max="3650" step="1" class="input-mini" data-bind="value: settings.plugins.temphistory.retention_days">
+                <span class="add-on">days</span>
+            </div>
+            <span class="help-block">Older readings and prints are deleted once an hour. Default: 30.</span>
+        </div>
+    </div>
+</form>
