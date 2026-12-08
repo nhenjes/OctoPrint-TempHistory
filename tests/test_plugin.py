@@ -126,6 +126,8 @@ class PluginTests(unittest.TestCase):
         app = flask.Flask(__name__)
         app.add_url_rule("/history", "history", self.plugin.api_history)
         app.add_url_rule("/export.csv", "export", self.plugin.api_export)
+        # Keep the app: with Flask 2.2 (Python 3.7) a response only holds a weak reference to it.
+        self.app = app
         return app.test_client()
 
     def _allow(self, allowed=True):

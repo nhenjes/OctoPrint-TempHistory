@@ -16,7 +16,7 @@ Only users allowed to see the printer's status can view the history.
 
 ## Requirements
 
-- OctoPrint 2.0 or newer
+- OctoPrint 1.11 or newer (including 2.0), on Python 3.7 or newer
 - No extra Python packages. History is stored in a small SQLite database in the plugin's data folder.
 
 ## Setup
