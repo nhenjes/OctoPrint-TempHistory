@@ -10,30 +10,44 @@ permissions:
 
 jobs:
   tests:
-    name: tests (Python ${{ matrix.python }})
+    name: tests (OctoPrint ${{ matrix.octoprint }}, Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # 3.9: what OctoPi images ship today. 3.13: newest Python OctoPrint supports.
-        python: ["3.9", "3.13"]
-    # Official Python images keep old versions available (GitHub's runners dropped 3.9).
+        include:
+          # Most installs run OctoPrint 1.11 (57% in late 2026) and 28% run 2.0.
+          # 1.11 still runs on Python 3.7, which older OctoPi images ship.
+          - {octoprint: "1.11", spec: "OctoPrint>=1.11,<1.12", python: "3.7"}
+          - {octoprint: "1.11", spec: "OctoPrint>=1.11,<1.12", python: "3.9"}
+          - {octoprint: "1.11", spec: "OctoPrint>=1.11,<1.12", python: "3.13"}
+          # 2.0 needs Python 3.9 or newer.
+          - {octoprint: "2.0", spec: "OctoPrint>=2.0,<3", python: "3.9"}
+          - {octoprint: "2.0", spec: "OctoPrint>=2.0,<3", python: "3.13"}
+    # Official Python images keep old versions available (GitHub's runners dropped them).
     container: python:${{ matrix.python }}-slim
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - name: Tests with the OctoPrint stand-in
+      - name: Tests without OctoPrint
         run: python -m unittest discover -s tests -v
 
-      - name: Install OctoPrint
-        run: python -m pip install --disable-pip-version-check "OctoPrint>=2.0,<3"
+      # OctoPrint 1.11 needs netifaces, which has no prebuilt package for newer
+      # Pythons and is compiled on install (OctoPi images include a compiler).
+      - name: Install a C compiler
+        if: matrix.octoprint == '1.11'
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null
+
+      - name: Install OctoPrint ${{ matrix.octoprint }}
+        run: python -m pip install --disable-pip-version-check "${{ matrix.spec }}"
 
       - name: Tests against real OctoPrint
         run: python -m unittest discover -s tests -v
 
       - name: Plugin package builds and includes its web files
+        if: matrix.octoprint == '2.0' && matrix.python == '3.13'
         run: |
           python -m pip install --disable-pip-version-check build
           python -m build --wheel --outdir dist .

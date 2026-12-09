@@ -5,4 +5,4 @@ dist/
 .idea
 *.swp
 __pycache__
-.venv/
+.venv*/

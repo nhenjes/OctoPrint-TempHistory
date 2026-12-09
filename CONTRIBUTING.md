@@ -38,15 +38,26 @@ Quick run (the storage and recording tests; the plugin tests are skipped without
 python3 -m unittest discover -s tests
 ```
 
-Full run against real OctoPrint (this is what CI does):
+Full run against real OctoPrint. The plugin supports OctoPrint 1.11 and 2.0, so run it against both:
 
 ```
-python3 -m venv .venv
-.venv/bin/pip install "OctoPrint>=2.0"
-.venv/bin/python -m unittest discover -s tests
+python3 -m venv .venv-2.0
+.venv-2.0/bin/pip install "OctoPrint>=2.0,<3"
+.venv-2.0/bin/python -m unittest discover -s tests
+
+python3 -m venv .venv-1.11
+.venv-1.11/bin/pip install "OctoPrint>=1.11,<1.12"
+.venv-1.11/bin/python -m unittest discover -s tests
 ```
 
-OctoPrint 2.0 supports Python 3.9–3.13. Use one of those versions for the full run.
+OctoPrint 2.0 supports Python 3.9–3.13; 1.11 supports Python 3.7–3.13. CI runs 1.11 on Python 3.7, 3.9 and 3.13, and 2.0 on 3.9 and 3.13. To try Python 3.7 locally, use the official Docker image:
+
+```
+docker run --rm -v "$PWD:/src:ro" python:3.7-slim sh -c \
+  'cp -r /src /work && cd /work && pip install -q "OctoPrint>=1.11,<1.12" && python -m unittest discover -s tests'
+```
+
+The tests' stand-ins for OctoPrint's file manager and printer only offer functions that the installed OctoPrint really has (a test checks this), so code that needs a 2.0-only function must check for it and fall back.
 
 ### Testing in a real OctoPrint
 
