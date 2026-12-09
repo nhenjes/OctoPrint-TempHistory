@@ -11,6 +11,39 @@ sys.path.insert(0, os.path.join(_ROOT, "octoprint_temphistory"))
 import store as st  # noqa: E402  (imported directly so OctoPrint isn't required)
 
 
+class NotADict(object):
+    """A read-only mapping that isn't a dict subclass, like the compiled frozendict
+    OctoPrint uses on some installs."""
+
+    def __init__(self, **values):
+        self._values = values
+
+    def __getitem__(self, key):
+        return self._values[key]
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def get(self, key, default=None):
+        return self._values.get(key, default)
+
+    def items(self):
+        return self._values.items()
+
+    def keys(self):
+        return self._values.keys()
+
+    def values(self):
+        return self._values.values()
+
+
+from collections.abc import Mapping  # noqa: E402
+Mapping.register(NotADict)
+
+
 class StoreTestCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -27,6 +60,13 @@ class RecorderTests(StoreTestCase):
         if bed is not None:
             data["bed"] = {"actual": bed, "target": 60}
         return data
+
+    def test_readings_that_are_not_dict_subclasses_are_recorded(self):
+        rec = st.Recorder(self.store, interval=10)
+        rec.add(NotADict(time=1000, tool0=NotADict(actual=200.0, target=205.0),
+                         bed=NotADict(actual=60.0, target=60.0)))
+        rec.flush(include_current=True)
+        self.assertEqual(sorted(r[1] for r in self.store.samples(0, 2000)), ["bed", "tool0"])
 
     def test_readings_are_averaged_per_interval(self):
         rec = st.Recorder(self.store, interval=10)

@@ -8,6 +8,7 @@ from __future__ import absolute_import
 import math
 import sqlite3
 import threading
+from collections.abc import Mapping
 import time
 
 OUTCOME_PRINTING = "printing"
@@ -235,7 +236,9 @@ class Recorder(object):
                 self._close_bucket()
                 self._bucket = bucket
             for sensor, value in data.items():
-                if sensor == "time" or not isinstance(value, dict):
+                # Mapping, not dict: OctoPrint passes readings as frozendicts, and the
+                # compiled frozendict (e.g. Python 3.10 installs) isn't a dict subclass.
+                if sensor == "time" or not isinstance(value, Mapping):
                     continue
                 actual = value.get("actual")
                 if not isinstance(actual, (int, float)):
