@@ -187,7 +187,14 @@ $(function () {
             if (self.visible) self.refresh();
         };
 
+        // The tab can already be open when the page loads, before OctoPrint knows
+        // who is logged in; load again once it does.
+        self.onUserLoggedIn = function () {
+            if (self.visible) self.refresh();
+        };
+
         self.onStartupComplete = function () {
+            if (self.visible) self.refresh();
             self.timer = setInterval(function () {
                 if (self.visible && !document.hidden) self.refresh();
             }, 60000);
