@@ -18,12 +18,78 @@ $(function () {
     };
     var BAND_OK = "rgba(22, 23, 26, 0.08)";
     var BAND_BAD = "rgba(180, 72, 15, 0.16)";
-    var TOP = 16;
+    // Print numbers sit in their own row above the plot, so they never cover the
+    // top temperature label.
+    var TOP = 30;
     var BOTTOM = 20;
+    // Print number labels: about this many pixels per character (11px bold), and
+    // at least this much space between two labels.
+    var CHAR_WIDTH = 7;
+    var LABEL_SPACE = 6;
+
+    // Index of the point in pts (sorted [ts, ...] rows) nearest to ts, or -1.
+    function nearest(pts, ts) {
+        if (!pts || !pts.length) return -1;
+        var lo = 0, hi = pts.length - 1;
+        while (hi - lo > 1) {
+            var mid = (lo + hi) >> 1;
+            if (pts[mid][0] < ts) lo = mid; else hi = mid;
+        }
+        return Math.abs(pts[lo][0] - ts) <= Math.abs(pts[hi][0] - ts) ? lo : hi;
+    }
+
+    function duration(seconds) {
+        var minutes = Math.round(seconds / 60);
+        if (minutes < 60) return minutes + " min";
+        var hours = Math.floor(minutes / 60), rest = minutes % 60;
+        return hours + " h" + (rest ? " " + rest + " min" : "");
+    }
+
+    function degrees(value) {
+        return value === null || value === undefined ? "–" : value.toFixed(1) + "°C";
+    }
+
+    function labelText(g) {
+        return g.first === g.last ? String(g.first) : g.first + "–" + g.last;
+    }
+
+    function placeLabel(g, width) {
+        var half = (labelText(g).length * CHAR_WIDTH) / 2;
+        var x = Math.min(width - half, Math.max(half, (g.from + g.to) / 2));
+        return {x: x, left: x - half, right: x + half, text: labelText(g)};
+    }
+
+    function mergeLabels(groups, width) {
+        var merged = true;
+        while (merged && groups.length > 1) {
+            merged = false;
+            for (var i = 1; i < groups.length; i++) {
+                if (placeLabel(groups[i], width).left < placeLabel(groups[i - 1], width).right + LABEL_SPACE) {
+                    groups[i - 1] = {first: groups[i - 1].first, last: groups[i].last,
+                                     from: groups[i - 1].from, to: groups[i].to};
+                    groups.splice(i, 1);
+                    merged = true;
+                    break;
+                }
+            }
+        }
+        return groups.map(function (g) {
+            var p = placeLabel(g, width);
+            return {x: p.x, text: p.text};
+        });
+    }
 
     function TempHistoryViewModel(parameters) {
         var self = this;
         self.loginState = parameters[0];
+        self.access = parameters[1];
+
+        // The permission the server checks. Not loginState.isUser(): that only means
+        // "in the Users group", and an admin added from the command line isn't.
+        self.canView = function () {
+            var p = self.access.permissions && self.access.permissions.STATUS;
+            return !!p && self.loginState.hasPermission(p);
+        };
 
         self.ranges = [
             {label: "6 hours", seconds: 6 * 3600},
@@ -40,12 +106,18 @@ $(function () {
         self.legend = ko.observableArray([]);
         self.lines = ko.observableArray([]);
         self.bands = ko.observableArray([]);
+        self.bandLabels = ko.observableArray([]);
+        self.plotTop = TOP;
+        self.plotBottom = BOTTOM;
         self.gridLines = ko.observableArray([]);
         self.timeLabels = ko.observableArray([]);
         self.prints = ko.observableArray([]);
         self.hasData = ko.observable(false);
         self.chartLabel = ko.observable("Temperature history");
         self.lastData = null;
+        // The reading under the pointer (or chosen with the arrow keys), or null.
+        self.hover = ko.observable(null);
+        self.view = null;
         self.visible = false;
         self.timer = undefined;
 
@@ -61,7 +133,7 @@ $(function () {
         };
 
         self.refresh = function () {
-            if (!self.loginState.isUser()) return;
+            if (!self.canView()) return;
             var end = Math.floor(Date.now() / 1000);
             var el = document.querySelector("#temphistory .temphistory-chart");
             if (el && el.clientWidth) self.width(el.clientWidth);
@@ -82,6 +154,10 @@ $(function () {
                 .always(function () {
                     self.loading(false);
                 });
+        };
+
+        self.formatDay = function (ts) {
+            return new Date(ts * 1000).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"});
         };
 
         self.formatTime = function (ts, withDay) {
@@ -161,13 +237,20 @@ $(function () {
                 });
             });
 
+            // Prints started minutes apart would put their numbers on top of each other,
+            // so neighbouring numbers that would touch are merged into one label ("2–5").
+            var bandLabels = mergeLabels(bands.map(function (b) {
+                return {first: b.number, last: b.number, from: b.x + b.w / 2, to: b.x + b.w / 2};
+            }), w);
+
             var labels = [];
             for (var k = 0; k <= 4; k++) {
                 var ts = data.start + (span * k) / 4;
                 labels.push({
                     x: Math.round((w * k) / 4),
                     anchor: k === 0 ? "start" : k === 4 ? "end" : "middle",
-                    label: k === 4 ? "Now" : self.formatTime(ts, multiDay)
+                    // Over a few days, a date and time won't fit five times across.
+                    label: k === 4 ? "Now" : span > 3 * 86400 ? self.formatDay(ts) : self.formatTime(ts, multiDay)
                 });
             }
 
@@ -175,12 +258,127 @@ $(function () {
             self.lines(lines);
             self.legend(legend);
             self.bands(bands);
+            self.bandLabels(bandLabels);
             self.timeLabels(labels);
             self.prints(prints);
             self.hasData(names.length > 0);
+
+            self.view = {
+                data: data, names: names, w: w, x: x, y: y, span: span, gap: gap,
+                multiDay: multiDay, now: now,
+                printList: data.prints.map(function (p, i) {
+                    return {number: i + 1, name: p.name || "(unknown file)", started: p.started,
+                            ended: p.ended === null ? now : p.ended};
+                })
+            };
+            var held = self.hover();
+            if (held) self.showAt(held.ts); else self.hover(null);
             self.chartLabel("Temperatures from " + self.formatTime(data.start, true) + " to now, with " +
-                prints.length + (prints.length === 1 ? " print" : " prints") + " marked. The table below lists them.");
+                prints.length + (prints.length === 1 ? " print" : " prints") + " marked. The table below lists them. Use the left and right arrow keys to read the temperatures at a time.");
         };
+
+        // ---- hover readout ----
+
+        self.showAt = function (ts) {
+            var v = self.view;
+            if (!v || !v.names.length) return self.hover(null);
+            // Readings share bucket times across sensors: snap to the nearest one.
+            var snap = null;
+            v.names.forEach(function (name) {
+                var pts = v.data.sensors[name], i = nearest(pts, ts);
+                if (i >= 0 && (snap === null || Math.abs(pts[i][0] - ts) < Math.abs(snap - ts))) snap = pts[i][0];
+            });
+            if (snap === null || Math.abs(snap - ts) > v.gap) return self.hover(null);
+            var rows = [], dots = [];
+            v.names.forEach(function (name) {
+                var style = SENSOR_STYLES[name] || {label: name, color: "#555555", dash: "1 2"};
+                var pts = v.data.sensors[name], i = nearest(pts, snap);
+                if (i < 0 || Math.abs(pts[i][0] - snap) > v.data.bucket / 2) return;
+                var actual = pts[i][1], target = pts[i][2];
+                rows.push({
+                    label: style.label, color: style.color, dash: style.dash,
+                    value: degrees(actual),
+                    target: target ? "target " + Math.round(target) + "°C" : ""
+                });
+                if (actual !== null) dots.push({cx: v.x(snap), cy: v.y(actual), color: style.color});
+            });
+            var during = v.printList.filter(function (p) { return p.started <= snap && snap <= p.ended; });
+            var cx = v.x(snap);
+            self.hover({
+                ts: snap,
+                x: cx,
+                timeText: self.formatTime(snap, v.multiDay),
+                // Over long ranges each point averages several readings; say so.
+                averageText: v.data.bucket >= 60 ? "average over " + duration(v.data.bucket) : "",
+                rows: rows,
+                dots: dots,
+                printText: during.length ? "Print " + during[during.length - 1].number + ": " +
+                    during[during.length - 1].name : "",
+                // Keep the box inside the chart: to the left of the line on the right half.
+                flip: cx > v.w / 2
+            });
+        };
+
+        self.timeAtPointer = function (event) {
+            var v = self.view, svg = event.currentTarget;
+            if (!v || !svg) return null;
+            var rect = svg.getBoundingClientRect();
+            if (!rect.width) return null;
+            var px = ((event.clientX - rect.left) / rect.width) * v.w;
+            return v.data.start + (Math.max(0, Math.min(v.w, px)) / v.w) * v.span;
+        };
+
+        self.onPointer = function (data, event) {
+            var ts = self.timeAtPointer(event);
+            if (ts !== null) self.showAt(ts);
+            return true;
+        };
+
+        self.onPointerLeave = function () {
+            if (document.activeElement !== document.querySelector("#temphistory .temphistory-chart")) {
+                self.hover(null);
+            }
+            return true;
+        };
+
+        // Left/right step one reading, Home/End jump to the ends, Escape hides the readout.
+        self.onKey = function (data, event) {
+            var v = self.view;
+            if (!v) return true;
+            var key = event.key, held = self.hover();
+            var current = held ? held.ts : v.data.end;
+            if (key === "ArrowLeft" || key === "ArrowRight") {
+                var step = v.data.bucket * (key === "ArrowLeft" ? -1 : 1);
+                self.showAt(Math.max(v.data.start, Math.min(v.data.end, current + step)));
+            } else if (key === "Home") {
+                self.showAt(v.data.start);
+            } else if (key === "End") {
+                self.showAt(v.data.end);
+            } else if (key === "Escape") {
+                self.hover(null);
+            } else {
+                return true;
+            }
+            return false;
+        };
+
+        self.onFocus = function () {
+            if (!self.hover() && self.view) self.showAt(self.view.data.end);
+            return true;
+        };
+
+        self.onBlur = function () {
+            self.hover(null);
+            return true;
+        };
+
+        self.tooltipStyle = ko.pureComputed(function () {
+            var h = self.hover(), v = self.view;
+            if (!h || !v) return {};
+            var pct = (h.x / v.w) * 100;
+            return h.flip ? {right: "calc(" + (100 - pct) + "% + 12px)", left: "auto"}
+                          : {left: "calc(" + pct + "% + 12px)", right: "auto"};
+        });
 
         self.onAfterTabChange = function (current) {
             self.visible = current === "#tab_plugin_temphistory";
@@ -217,7 +415,7 @@ $(function () {
 
     OCTOPRINT_VIEWMODELS.push({
         construct: TempHistoryViewModel,
-        dependencies: ["loginStateViewModel"],
+        dependencies: ["loginStateViewModel", "accessViewModel"],
         elements: ["#tab_plugin_temphistory"]
     });
 });

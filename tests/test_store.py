@@ -68,6 +68,18 @@ class RecorderTests(StoreTestCase):
         rec.flush(include_current=True)
         self.assertEqual(sorted(r[1] for r in self.store.samples(0, 2000)), ["bed", "tool0"])
 
+    def test_marlin_wait_countdown_is_not_a_temperature(self):
+        rec = st.Recorder(self.store, interval=10)
+        rec.add({"time": 1000, "tool0": {"actual": 200.0, "target": 240.0},
+                 "W": {"actual": 5.0, "target": None}})
+        rec.flush(include_current=True)
+        self.assertEqual([r[1] for r in self.store.samples(0, 2000)], ["tool0"])
+
+    def test_wait_countdown_recorded_by_earlier_versions_is_hidden(self):
+        self.store.add_samples([(1000, "W", 5.0, None), (1000, "tool0", 200.0, 240.0)])
+        self.assertEqual(list(self.store.series(0, 2000)["sensors"]), ["tool0"])
+        self.assertEqual([r[1] for r in self.store.samples(0, 2000)], ["tool0"])
+
     def test_readings_are_averaged_per_interval(self):
         rec = st.Recorder(self.store, interval=10)
         for ts, value in ((1000, 200), (1002, 202), (1009, 204), (1010, 210)):
@@ -180,6 +192,14 @@ class SeriesTests(StoreTestCase):
         first = result["sensors"]["tool0"][0]
         self.assertEqual(first[0], 0)
         self.assertAlmostEqual(first[1], 205.0)  # readings alternate 200 and 210
+
+    def test_series_target_is_the_highest_set_not_an_average(self):
+        # heating starts halfway through the bucket: off, then 75
+        self.store.add_samples([(t, "bed", 30.0, 0.0 if t < 50 else 75.0) for t in range(0, 100, 10)])
+        result = self.store.series(0, 1000, points=10)  # 100-second buckets
+        self.assertEqual(result["bucket"], 100)
+        point = result["sensors"]["bed"][0]
+        self.assertEqual(point[2], 75.0)
 
     def test_series_respects_the_range(self):
         self.store.add_samples([(t, "bed", 60, 60) for t in range(0, 1000, 10)])
