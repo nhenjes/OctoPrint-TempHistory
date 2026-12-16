@@ -18,12 +18,56 @@ $(function () {
     };
     var BAND_OK = "rgba(22, 23, 26, 0.08)";
     var BAND_BAD = "rgba(180, 72, 15, 0.16)";
-    var TOP = 16;
+    // Print numbers sit in their own row above the plot, so they never cover the
+    // top temperature label.
+    var TOP = 30;
     var BOTTOM = 20;
+    // Print number labels: about this many pixels per character (11px bold), and
+    // at least this much space between two labels.
+    var CHAR_WIDTH = 7;
+    var LABEL_SPACE = 6;
+
+    function labelText(g) {
+        return g.first === g.last ? String(g.first) : g.first + "–" + g.last;
+    }
+
+    function placeLabel(g, width) {
+        var half = (labelText(g).length * CHAR_WIDTH) / 2;
+        var x = Math.min(width - half, Math.max(half, (g.from + g.to) / 2));
+        return {x: x, left: x - half, right: x + half, text: labelText(g)};
+    }
+
+    function mergeLabels(groups, width) {
+        var merged = true;
+        while (merged && groups.length > 1) {
+            merged = false;
+            for (var i = 1; i < groups.length; i++) {
+                if (placeLabel(groups[i], width).left < placeLabel(groups[i - 1], width).right + LABEL_SPACE) {
+                    groups[i - 1] = {first: groups[i - 1].first, last: groups[i].last,
+                                     from: groups[i - 1].from, to: groups[i].to};
+                    groups.splice(i, 1);
+                    merged = true;
+                    break;
+                }
+            }
+        }
+        return groups.map(function (g) {
+            var p = placeLabel(g, width);
+            return {x: p.x, text: p.text};
+        });
+    }
 
     function TempHistoryViewModel(parameters) {
         var self = this;
         self.loginState = parameters[0];
+        self.access = parameters[1];
+
+        // The permission the server checks. Not loginState.isUser(): that only means
+        // "in the Users group", and an admin added from the command line isn't.
+        self.canView = function () {
+            var p = self.access.permissions && self.access.permissions.STATUS;
+            return !!p && self.loginState.hasPermission(p);
+        };
 
         self.ranges = [
             {label: "6 hours", seconds: 6 * 3600},
@@ -40,6 +84,9 @@ $(function () {
         self.legend = ko.observableArray([]);
         self.lines = ko.observableArray([]);
         self.bands = ko.observableArray([]);
+        self.bandLabels = ko.observableArray([]);
+        self.plotTop = TOP;
+        self.plotBottom = BOTTOM;
         self.gridLines = ko.observableArray([]);
         self.timeLabels = ko.observableArray([]);
         self.prints = ko.observableArray([]);
@@ -61,7 +108,7 @@ $(function () {
         };
 
         self.refresh = function () {
-            if (!self.loginState.isUser()) return;
+            if (!self.canView()) return;
             var end = Math.floor(Date.now() / 1000);
             var el = document.querySelector("#temphistory .temphistory-chart");
             if (el && el.clientWidth) self.width(el.clientWidth);
@@ -82,6 +129,10 @@ $(function () {
                 .always(function () {
                     self.loading(false);
                 });
+        };
+
+        self.formatDay = function (ts) {
+            return new Date(ts * 1000).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"});
         };
 
         self.formatTime = function (ts, withDay) {
@@ -161,13 +212,20 @@ $(function () {
                 });
             });
 
+            // Prints started minutes apart would put their numbers on top of each other,
+            // so neighbouring numbers that would touch are merged into one label ("2–5").
+            var bandLabels = mergeLabels(bands.map(function (b) {
+                return {first: b.number, last: b.number, from: b.x + b.w / 2, to: b.x + b.w / 2};
+            }), w);
+
             var labels = [];
             for (var k = 0; k <= 4; k++) {
                 var ts = data.start + (span * k) / 4;
                 labels.push({
                     x: Math.round((w * k) / 4),
                     anchor: k === 0 ? "start" : k === 4 ? "end" : "middle",
-                    label: k === 4 ? "Now" : self.formatTime(ts, multiDay)
+                    // Over a few days, a date and time won't fit five times across.
+                    label: k === 4 ? "Now" : span > 3 * 86400 ? self.formatDay(ts) : self.formatTime(ts, multiDay)
                 });
             }
 
@@ -175,6 +233,7 @@ $(function () {
             self.lines(lines);
             self.legend(legend);
             self.bands(bands);
+            self.bandLabels(bandLabels);
             self.timeLabels(labels);
             self.prints(prints);
             self.hasData(names.length > 0);
@@ -217,7 +276,7 @@ $(function () {
 
     OCTOPRINT_VIEWMODELS.push({
         construct: TempHistoryViewModel,
-        dependencies: ["loginStateViewModel"],
+        dependencies: ["loginStateViewModel", "accessViewModel"],
         elements: ["#tab_plugin_temphistory"]
     });
 });

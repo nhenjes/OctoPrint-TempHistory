@@ -29,6 +29,12 @@ POINTS_MIN = 10
 POINTS_MAX = 3000
 PENDING_MAX = 30000
 
+# Values OctoPrint reports alongside temperatures that aren't temperatures. Marlin's
+# "W:" is the seconds left while it waits for the nozzle to settle (M109). Readings
+# under these names aren't recorded, and older ones aren't shown or exported.
+NOT_TEMPERATURES = ("W",)
+_NOT_TEMPERATURES_SQL = " AND sensor NOT IN ({})".format(", ".join("?" * len(NOT_TEMPERATURES)))
+
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS samples ("
     " ts INTEGER NOT NULL, sensor TEXT NOT NULL, actual REAL, target REAL)",
@@ -168,9 +174,9 @@ class Store(object):
         with self._lock:
             rows = self._conn.execute(
                 "SELECT (ts / ?) * ? AS t, sensor, ROUND(AVG(actual), 1), ROUND(AVG(target), 1)"
-                " FROM samples WHERE ts BETWEEN ? AND ?"
+                " FROM samples WHERE ts BETWEEN ? AND ?" + _NOT_TEMPERATURES_SQL +
                 " GROUP BY t, sensor ORDER BY t, sensor",
-                (bucket, bucket, start, end)).fetchall()
+                (bucket, bucket, start, end) + NOT_TEMPERATURES).fetchall()
         sensors = {}
         for t, sensor, actual, target in rows:
             sensors.setdefault(sensor, []).append([t, actual, target])
@@ -198,8 +204,9 @@ class Store(object):
         """Every stored sample between start and end, oldest first (for export)."""
         with self._lock:
             return self._conn.execute(
-                "SELECT ts, sensor, actual, target FROM samples WHERE ts BETWEEN ? AND ?"
-                " ORDER BY ts, sensor", (int(start), int(end))).fetchall()
+                "SELECT ts, sensor, actual, target FROM samples WHERE ts BETWEEN ? AND ?" +
+                _NOT_TEMPERATURES_SQL + " ORDER BY ts, sensor",
+                (int(start), int(end)) + NOT_TEMPERATURES).fetchall()
 
 
 class Recorder(object):
@@ -238,7 +245,7 @@ class Recorder(object):
             for sensor, value in data.items():
                 # Mapping, not dict: OctoPrint passes readings as frozendicts, and the
                 # compiled frozendict (e.g. Python 3.10 installs) isn't a dict subclass.
-                if sensor == "time" or not isinstance(value, Mapping):
+                if sensor == "time" or sensor in NOT_TEMPERATURES or not isinstance(value, Mapping):
                     continue
                 actual = value.get("actual")
                 if not isinstance(actual, (int, float)):

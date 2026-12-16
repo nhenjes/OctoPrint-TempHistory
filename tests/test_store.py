@@ -68,6 +68,18 @@ class RecorderTests(StoreTestCase):
         rec.flush(include_current=True)
         self.assertEqual(sorted(r[1] for r in self.store.samples(0, 2000)), ["bed", "tool0"])
 
+    def test_marlin_wait_countdown_is_not_a_temperature(self):
+        rec = st.Recorder(self.store, interval=10)
+        rec.add({"time": 1000, "tool0": {"actual": 200.0, "target": 240.0},
+                 "W": {"actual": 5.0, "target": None}})
+        rec.flush(include_current=True)
+        self.assertEqual([r[1] for r in self.store.samples(0, 2000)], ["tool0"])
+
+    def test_wait_countdown_recorded_by_earlier_versions_is_hidden(self):
+        self.store.add_samples([(1000, "W", 5.0, None), (1000, "tool0", 200.0, 240.0)])
+        self.assertEqual(list(self.store.series(0, 2000)["sensors"]), ["tool0"])
+        self.assertEqual([r[1] for r in self.store.samples(0, 2000)], ["tool0"])
+
     def test_readings_are_averaged_per_interval(self):
         rec = st.Recorder(self.store, interval=10)
         for ts, value in ((1000, 200), (1002, 202), (1009, 204), (1010, 210)):
