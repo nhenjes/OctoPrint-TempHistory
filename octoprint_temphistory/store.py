@@ -167,13 +167,16 @@ class Store(object):
     def series(self, start, end, points=POINTS_DEFAULT):
         """Averaged samples between start and end, about `points` per sensor.
 
+        Temperatures are averaged per bucket. Targets aren't: the average of "off" and
+        75 °C is a target nobody set, so each bucket has the highest target in it.
+
         Returns {"bucket": seconds, "sensors": {sensor: [[ts, actual, target], ...]}}.
         """
         start, end = int(start), int(end)
         bucket = max(1, int(math.ceil((end - start) / float(clamp_points(points)))))
         with self._lock:
             rows = self._conn.execute(
-                "SELECT (ts / ?) * ? AS t, sensor, ROUND(AVG(actual), 1), ROUND(AVG(target), 1)"
+                "SELECT (ts / ?) * ? AS t, sensor, ROUND(AVG(actual), 1), MAX(target)"
                 " FROM samples WHERE ts BETWEEN ? AND ?" + _NOT_TEMPERATURES_SQL +
                 " GROUP BY t, sensor ORDER BY t, sensor",
                 (bucket, bucket, start, end) + NOT_TEMPERATURES).fetchall()

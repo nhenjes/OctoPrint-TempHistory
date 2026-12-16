@@ -13,7 +13,8 @@
         <span><svg width="18" height="6" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" stroke-width="2.5" data-bind="attr: { stroke: color, 'stroke-dasharray': dash }"></line></svg> <span data-bind="text: label"></span></span>
     </div>
 
-    <svg class="temphistory-chart" role="img" preserveAspectRatio="none" data-bind="attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }">
+    <div class="temphistory-plot">
+    <svg class="temphistory-chart" role="img" tabindex="0" preserveAspectRatio="none" data-bind="attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }, event: { pointermove: onPointer, pointerdown: onPointer, pointerleave: onPointerLeave, keydown: onKey, focus: onFocus, blur: onBlur }">
         <g data-bind="foreach: gridLines">
             <line x1="0" stroke="#e5e5e5" data-bind="attr: { y1: y, y2: y, x2: $parent.width() }"></line>
         </g>
@@ -33,7 +34,28 @@
         <g data-bind="foreach: timeLabels">
             <text font-size="11" fill="#666" data-bind="attr: { x: x, y: $parent.height - 4, 'text-anchor': anchor }, text: label"></text>
         </g>
+        <!-- ko with: hover -->
+        <line stroke="#888" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none" data-bind="attr: { x1: x, x2: x, y1: $parent.plotTop, y2: $parent.height - $parent.plotBottom }"></line>
+        <g pointer-events="none" data-bind="foreach: dots">
+            <circle r="4" stroke="#fff" stroke-width="2" data-bind="attr: { cx: cx, cy: cy, fill: color }"></circle>
+        </g>
+        <!-- /ko -->
     </svg>
+    <div class="temphistory-readout" role="status" aria-live="polite" data-bind="visible: hover, style: tooltipStyle">
+        <!-- ko with: hover -->
+        <strong data-bind="text: timeText"></strong> <span class="muted" data-bind="text: averageText"></span>
+        <div data-bind="foreach: rows">
+            <div class="temphistory-readout-row">
+                <svg width="18" height="6" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" stroke-width="2.5" data-bind="attr: { stroke: color, 'stroke-dasharray': dash }"></line></svg>
+                <span data-bind="text: label"></span>
+                <span class="temphistory-readout-value" data-bind="text: value"></span>
+                <span class="muted" data-bind="text: target"></span>
+            </div>
+        </div>
+        <div class="muted" data-bind="visible: printText, text: printText"></div>
+        <!-- /ko -->
+    </div>
+    </div>
     <p class="muted" data-bind="visible: !loading() && !hasData()">No temperatures recorded in this range yet. Readings are saved while the printer is connected.</p>
 
     <h4>Prints in this range</h4>
@@ -55,5 +77,9 @@
 <style>
 #temphistory .temphistory-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 #temphistory .temphistory-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 4px; font-size: 12px; }
-#temphistory .temphistory-chart { width: 100%; height: 300px; display: block; }
+#temphistory .temphistory-chart { width: 100%; height: 300px; display: block; cursor: crosshair; touch-action: pan-y; }
+#temphistory .temphistory-plot { position: relative; }
+#temphistory .temphistory-readout { position: absolute; top: 32px; min-width: 170px; max-width: 60%; padding: 6px 9px; background: #fff; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); font-size: 12px; line-height: 1.5; pointer-events: none; z-index: 2; }
+#temphistory .temphistory-readout-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#temphistory .temphistory-readout-value { font-weight: bold; font-variant-numeric: tabular-nums; }
 </style>
