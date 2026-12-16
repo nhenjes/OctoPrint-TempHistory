@@ -27,6 +27,28 @@ $(function () {
     var CHAR_WIDTH = 7;
     var LABEL_SPACE = 6;
 
+    // Index of the point in pts (sorted [ts, ...] rows) nearest to ts, or -1.
+    function nearest(pts, ts) {
+        if (!pts || !pts.length) return -1;
+        var lo = 0, hi = pts.length - 1;
+        while (hi - lo > 1) {
+            var mid = (lo + hi) >> 1;
+            if (pts[mid][0] < ts) lo = mid; else hi = mid;
+        }
+        return Math.abs(pts[lo][0] - ts) <= Math.abs(pts[hi][0] - ts) ? lo : hi;
+    }
+
+    function duration(seconds) {
+        var minutes = Math.round(seconds / 60);
+        if (minutes < 60) return minutes + " min";
+        var hours = Math.floor(minutes / 60), rest = minutes % 60;
+        return hours + " h" + (rest ? " " + rest + " min" : "");
+    }
+
+    function degrees(value) {
+        return value === null || value === undefined ? "–" : value.toFixed(1) + "°C";
+    }
+
     function labelText(g) {
         return g.first === g.last ? String(g.first) : g.first + "–" + g.last;
     }
@@ -93,6 +115,9 @@ $(function () {
         self.hasData = ko.observable(false);
         self.chartLabel = ko.observable("Temperature history");
         self.lastData = null;
+        // The reading under the pointer (or chosen with the arrow keys), or null.
+        self.hover = ko.observable(null);
+        self.view = null;
         self.visible = false;
         self.timer = undefined;
 
@@ -237,9 +262,123 @@ $(function () {
             self.timeLabels(labels);
             self.prints(prints);
             self.hasData(names.length > 0);
+
+            self.view = {
+                data: data, names: names, w: w, x: x, y: y, span: span, gap: gap,
+                multiDay: multiDay, now: now,
+                printList: data.prints.map(function (p, i) {
+                    return {number: i + 1, name: p.name || "(unknown file)", started: p.started,
+                            ended: p.ended === null ? now : p.ended};
+                })
+            };
+            var held = self.hover();
+            if (held) self.showAt(held.ts); else self.hover(null);
             self.chartLabel("Temperatures from " + self.formatTime(data.start, true) + " to now, with " +
-                prints.length + (prints.length === 1 ? " print" : " prints") + " marked. The table below lists them.");
+                prints.length + (prints.length === 1 ? " print" : " prints") + " marked. The table below lists them. Use the left and right arrow keys to read the temperatures at a time.");
         };
+
+        // ---- hover readout ----
+
+        self.showAt = function (ts) {
+            var v = self.view;
+            if (!v || !v.names.length) return self.hover(null);
+            // Readings share bucket times across sensors: snap to the nearest one.
+            var snap = null;
+            v.names.forEach(function (name) {
+                var pts = v.data.sensors[name], i = nearest(pts, ts);
+                if (i >= 0 && (snap === null || Math.abs(pts[i][0] - ts) < Math.abs(snap - ts))) snap = pts[i][0];
+            });
+            if (snap === null || Math.abs(snap - ts) > v.gap) return self.hover(null);
+            var rows = [], dots = [];
+            v.names.forEach(function (name) {
+                var style = SENSOR_STYLES[name] || {label: name, color: "#555555", dash: "1 2"};
+                var pts = v.data.sensors[name], i = nearest(pts, snap);
+                if (i < 0 || Math.abs(pts[i][0] - snap) > v.data.bucket / 2) return;
+                var actual = pts[i][1], target = pts[i][2];
+                rows.push({
+                    label: style.label, color: style.color, dash: style.dash,
+                    value: degrees(actual),
+                    target: target ? "target " + Math.round(target) + "°C" : ""
+                });
+                if (actual !== null) dots.push({cx: v.x(snap), cy: v.y(actual), color: style.color});
+            });
+            var during = v.printList.filter(function (p) { return p.started <= snap && snap <= p.ended; });
+            var cx = v.x(snap);
+            self.hover({
+                ts: snap,
+                x: cx,
+                timeText: self.formatTime(snap, v.multiDay),
+                // Over long ranges each point averages several readings; say so.
+                averageText: v.data.bucket >= 60 ? "average over " + duration(v.data.bucket) : "",
+                rows: rows,
+                dots: dots,
+                printText: during.length ? "Print " + during[during.length - 1].number + ": " +
+                    during[during.length - 1].name : "",
+                // Keep the box inside the chart: to the left of the line on the right half.
+                flip: cx > v.w / 2
+            });
+        };
+
+        self.timeAtPointer = function (event) {
+            var v = self.view, svg = event.currentTarget;
+            if (!v || !svg) return null;
+            var rect = svg.getBoundingClientRect();
+            if (!rect.width) return null;
+            var px = ((event.clientX - rect.left) / rect.width) * v.w;
+            return v.data.start + (Math.max(0, Math.min(v.w, px)) / v.w) * v.span;
+        };
+
+        self.onPointer = function (data, event) {
+            var ts = self.timeAtPointer(event);
+            if (ts !== null) self.showAt(ts);
+            return true;
+        };
+
+        self.onPointerLeave = function () {
+            if (document.activeElement !== document.querySelector("#temphistory .temphistory-chart")) {
+                self.hover(null);
+            }
+            return true;
+        };
+
+        // Left/right step one reading, Home/End jump to the ends, Escape hides the readout.
+        self.onKey = function (data, event) {
+            var v = self.view;
+            if (!v) return true;
+            var key = event.key, held = self.hover();
+            var current = held ? held.ts : v.data.end;
+            if (key === "ArrowLeft" || key === "ArrowRight") {
+                var step = v.data.bucket * (key === "ArrowLeft" ? -1 : 1);
+                self.showAt(Math.max(v.data.start, Math.min(v.data.end, current + step)));
+            } else if (key === "Home") {
+                self.showAt(v.data.start);
+            } else if (key === "End") {
+                self.showAt(v.data.end);
+            } else if (key === "Escape") {
+                self.hover(null);
+            } else {
+                return true;
+            }
+            return false;
+        };
+
+        self.onFocus = function () {
+            if (!self.hover() && self.view) self.showAt(self.view.data.end);
+            return true;
+        };
+
+        self.onBlur = function () {
+            self.hover(null);
+            return true;
+        };
+
+        self.tooltipStyle = ko.pureComputed(function () {
+            var h = self.hover(), v = self.view;
+            if (!h || !v) return {};
+            var pct = (h.x / v.w) * 100;
+            return h.flip ? {right: "calc(" + (100 - pct) + "% + 12px)", left: "auto"}
+                          : {left: "calc(" + pct + "% + 12px)", right: "auto"};
+        });
 
         self.onAfterTabChange = function (current) {
             self.visible = current === "#tab_plugin_temphistory";

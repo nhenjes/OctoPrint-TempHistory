@@ -193,6 +193,14 @@ class SeriesTests(StoreTestCase):
         self.assertEqual(first[0], 0)
         self.assertAlmostEqual(first[1], 205.0)  # readings alternate 200 and 210
 
+    def test_series_target_is_the_highest_set_not_an_average(self):
+        # heating starts halfway through the bucket: off, then 75
+        self.store.add_samples([(t, "bed", 30.0, 0.0 if t < 50 else 75.0) for t in range(0, 100, 10)])
+        result = self.store.series(0, 1000, points=10)  # 100-second buckets
+        self.assertEqual(result["bucket"], 100)
+        point = result["sensors"]["bed"][0]
+        self.assertEqual(point[2], 75.0)
+
     def test_series_respects_the_range(self):
         self.store.add_samples([(t, "bed", 60, 60) for t in range(0, 1000, 10)])
         result = self.store.series(500, 600, points=600)
