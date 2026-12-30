@@ -81,6 +81,23 @@ $(function () {
 
     var MODE_KEY = "temphistory.mode";
 
+    function pad2(n) {
+        return (n < 10 ? "0" : "") + n;
+    }
+
+    // Unix seconds to the "YYYY-MM-DDTHH:MM" local time a datetime-local field uses.
+    function toLocalInput(ts) {
+        var d = new Date(ts * 1000);
+        return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+            "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    }
+
+    function fromLocalInput(value) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
+        if (!m) return null;
+        return Math.floor(new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() / 1000);
+    }
+
     function readMode() {
         try {
             return window.localStorage.getItem(MODE_KEY) === "history" ? "history" : "live";
@@ -114,6 +131,7 @@ $(function () {
         self.ranges = [
             {label: "6 hours", seconds: 6 * 3600},
             {label: "24 hours", seconds: 86400},
+            {label: "3 days", seconds: 3 * 86400},
             {label: "7 days", seconds: 7 * 86400},
             {label: "30 days", seconds: 30 * 86400}
         ];
@@ -152,15 +170,121 @@ $(function () {
         self.showHistory = function () { self.setMode("history"); };
         self.timer = undefined;
 
+        // The window shown is the `range` seconds up to `endAt`, or up to now when
+        // endAt is null. Only a window that ends now refreshes itself.
+        self.endAt = ko.observable(null);
+        // True for a window picked with From/To or by zooming to a print, which
+        // doesn't match one of the range buttons.
+        self.custom = ko.observable(false);
+        // The print zoomed to: {number, name, back}, where back is the window to return to.
+        self.zoom = ko.observable(null);
+        self.isLive = ko.pureComputed(function () { return self.endAt() === null; });
+
+        self.windowEnd = function () {
+            return self.endAt() === null ? Math.floor(Date.now() / 1000) : self.endAt();
+        };
+        self.windowStart = function () {
+            return self.windowEnd() - self.range();
+        };
+
+        self.isPreset = function (seconds) {
+            return !self.custom() && self.range() === seconds;
+        };
+
         self.rangeLabel = ko.pureComputed(function () {
             var r = _.find(self.ranges, function (r) { return r.seconds === self.range(); });
             return r ? r.label : "";
         });
 
+        // The dates shown, for any window that doesn't simply end now.
+        self.windowText = ko.pureComputed(function () {
+            if (self.isLive() && !self.custom()) return "";
+            var end = self.windowEnd(), start = end - self.range();
+            return self.formatTime(start, true) + " – " + (self.isLive() ? "now" : self.formatTime(end, true));
+        });
+
+        self.emptyText = ko.pureComputed(function () {
+            if (self.isLive() && !self.custom()) {
+                return "Nothing recorded in the last " + self.rangeLabel() + ". The printer was off or not connected.";
+            }
+            return "Nothing recorded from " + self.windowText().replace(" – ", " to ") + ". The printer was off or not connected.";
+        });
+
         // The next longer range, offered when this one has nothing in it.
         self.longerRange = ko.pureComputed(function () {
+            if (!self.isLive() || self.custom()) return null;
             return _.find(self.ranges, function (r) { return r.seconds > self.range(); }) || null;
         });
+
+        self.showWindow = function (seconds, endAt, custom) {
+            var now = Math.floor(Date.now() / 1000);
+            self.range(Math.max(60, Math.round(seconds)));
+            // a window reaching to within a minute of now just follows now
+            self.endAt(endAt === null || endAt >= now - 60 ? null : Math.round(endAt));
+            self.custom(!!custom);
+            self.hover(null);
+            self.refresh();
+        };
+
+        // ◀ and ▶ move the window by its own length.
+        self.stepBack = function () {
+            self.zoom(null);
+            self.showWindow(self.range(), self.windowEnd() - self.range(), self.custom());
+        };
+        self.stepForward = function () {
+            if (self.isLive()) return;
+            self.zoom(null);
+            self.showWindow(self.range(), self.windowEnd() + self.range(), self.custom());
+        };
+
+        // Zoom to one print, with a little time either side so its start and end show.
+        self.zoomToPrint = function (p) {
+            if (!p) return;
+            var now = Math.floor(Date.now() / 1000);
+            var ended = p.ended === null || p.ended === undefined ? now : p.ended;
+            var margin = Math.max(120, Math.round((ended - p.started) * 0.05));
+            var back = self.zoom() ? self.zoom().back
+                                   : {range: self.range(), endAt: self.endAt(), custom: self.custom()};
+            self.zoom({number: p.number, name: p.name, back: back});
+            self.showWindow(ended - p.started + 2 * margin, ended + margin, true);
+        };
+
+        self.unzoom = function () {
+            var z = self.zoom();
+            if (!z) return;
+            self.zoom(null);
+            self.showWindow(z.back.range, z.back.endAt, z.back.custom);
+        };
+
+        // From / To fields for any window.
+        self.customOpen = ko.observable(false);
+        self.customFrom = ko.observable("");
+        self.customTo = ko.observable("");
+        self.customError = ko.observable("");
+
+        self.openCustom = function () {
+            var end = self.windowEnd();
+            self.customFrom(toLocalInput(end - self.range()));
+            self.customTo(toLocalInput(end));
+            self.customError("");
+            self.customOpen(!self.customOpen());
+        };
+
+        self.applyCustom = function () {
+            var from = fromLocalInput(self.customFrom()), to = fromLocalInput(self.customTo());
+            if (from === null || to === null) {
+                self.customError("Enter both a start and an end.");
+                return;
+            }
+            if (from >= to) {
+                self.customError("The start must be before the end.");
+                return;
+            }
+            self.customError("");
+            self.customOpen(false);
+            self.zoom(null);
+            self.showWindow(to - from, to, true);
+        };
 
         self.showLonger = function () {
             var r = self.longerRange();
@@ -168,19 +292,21 @@ $(function () {
         };
 
         self.exportUrl = ko.pureComputed(function () {
-            var end = Math.floor(Date.now() / 1000);
+            self.endAt();
+            var end = self.windowEnd();
             return OctoPrint.getBaseUrl() + OctoPrint.getBlueprintUrl("temphistory") +
                 "export.csv?start=" + (end - self.range()) + "&end=" + end;
         });
 
         self.setRange = function (seconds) {
-            self.range(seconds);
-            self.refresh();
+            self.zoom(null);
+            self.customOpen(false);
+            self.showWindow(seconds, null, false);
         };
 
         self.refresh = function () {
             if (!self.canView()) return;
-            var end = Math.floor(Date.now() / 1000);
+            var end = self.windowEnd();
             var el = document.querySelector("#temphistory .temphistory-chart");
             if (el && el.clientWidth) self.width(el.clientWidth);
             self.loading(true);
@@ -201,6 +327,10 @@ $(function () {
                     self.loaded(true);
                     self.loading(false);
                 });
+        };
+
+        self.formatWeekdayTime = function (ts) {
+            return new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"});
         };
 
         self.formatDay = function (ts) {
@@ -276,6 +406,8 @@ $(function () {
                 }
                 prints.push({
                     number: i + 1,
+                    started: p.started,
+                    ended: p.ended,
                     name: p.name || "(unknown file)",
                     path: p.path || "",
                     startedText: self.formatTime(p.started, true),
@@ -296,8 +428,11 @@ $(function () {
                 labels.push({
                     x: Math.round((w * k) / 4),
                     anchor: k === 0 ? "start" : k === 4 ? "end" : "middle",
-                    // Over a few days, a date and time won't fit five times across.
-                    label: k === 4 ? "Now" : span > 3 * 86400 ? self.formatDay(ts) : self.formatTime(ts, multiDay)
+                    // Over a couple of days or more, a date and time won't fit five times across.
+                    label: k === 4 && self.isLive() ? "Now"
+                         : span >= 2 * 86400 ? self.formatDay(ts)
+                         : span > 86400 ? self.formatWeekdayTime(ts)
+                         : self.formatTime(ts, false)
                 });
             }
 
@@ -315,13 +450,15 @@ $(function () {
                 multiDay: multiDay, now: now,
                 printList: data.prints.map(function (p, i) {
                     return {number: i + 1, name: p.name || "(unknown file)", started: p.started,
-                            ended: p.ended === null ? now : p.ended};
+                            ended: p.ended === null ? now : p.ended, running: p.ended === null};
                 })
             };
             var held = self.hover();
             if (held) self.showAt(held.ts); else self.hover(null);
-            self.chartLabel("Temperatures from " + self.formatTime(data.start, true) + " to now, with " +
-                prints.length + (prints.length === 1 ? " print" : " prints") + " marked. The table below lists them. Use the left and right arrow keys to read the temperatures at a time.");
+            self.chartLabel("Temperatures from " + self.formatTime(data.start, true) + " to " +
+                (self.isLive() ? "now" : self.formatTime(data.end, true)) + ", with " +
+                prints.length + (prints.length === 1 ? " print" : " prints") + " marked. The table below lists them. " +
+                "Use the left and right arrow keys to read the temperatures at a time, and Enter to zoom to the print there.");
         };
 
         // ---- hover readout ----
@@ -361,6 +498,7 @@ $(function () {
                 dots: dots,
                 printText: during.length ? "Print " + during[during.length - 1].number + ": " +
                     during[during.length - 1].name : "",
+                zoomHint: during.length > 0 && !self.zoom() && self.lastPointerType !== "touch",
                 // Keep the box inside the chart: to the left of the line on the right half.
                 flip: cx > v.w / 2
             });
@@ -375,7 +513,28 @@ $(function () {
             return v.data.start + (Math.max(0, Math.min(v.w, px)) / v.w) * v.span;
         };
 
+        // The print running at a time on the chart, or null.
+        self.printAt = function (ts) {
+            var v = self.view;
+            if (!v) return null;
+            var during = v.printList.filter(function (p) { return p.started <= ts && ts <= p.ended; });
+            if (!during.length) return null;
+            var p = during[during.length - 1];
+            return {number: p.number, name: p.name, started: p.started, ended: p.running ? null : p.ended};
+        };
+
+        // A click on a print's band zooms to it. Not on touch screens, where a tap
+        // is how the readout is shown; there the prints table below is used instead.
+        self.onChartClick = function (data, event) {
+            if (self.lastPointerType === "touch") return true;
+            var ts = self.timeAtPointer(event);
+            var p = ts === null ? null : self.printAt(ts);
+            if (p && !self.zoom()) self.zoomToPrint(p);
+            return true;
+        };
+
         self.onPointer = function (data, event) {
+            self.lastPointerType = event.pointerType;
             var ts = self.timeAtPointer(event);
             if (ts !== null) self.showAt(ts);
             return true;
@@ -401,6 +560,10 @@ $(function () {
                 self.showAt(v.data.start);
             } else if (key === "End") {
                 self.showAt(v.data.end);
+            } else if (key === "Enter") {
+                var p = held ? self.printAt(held.ts) : null;
+                if (!p || self.zoom()) return true;
+                self.zoomToPrint(p);
             } else if (key === "Escape") {
                 self.hover(null);
             } else {
@@ -513,7 +676,7 @@ $(function () {
         self.onStartupComplete = function () {
             if (self.visible) self.refresh();
             self.timer = setInterval(function () {
-                if (self.visible && !document.hidden) self.refresh();
+                if (self.visible && !document.hidden && self.isLive()) self.refresh();
             }, 60000);
             $(window).on("resize", _.debounce(function () {
                 if (self.visible && self.lastData) {
@@ -528,7 +691,7 @@ $(function () {
 
         self.onEventPrintStarted = self.onEventPrintDone = self.onEventPrintFailed =
             self.onEventPrintCancelled = function () {
-                if (self.visible) setTimeout(self.refresh, 1000);
+                if (self.visible && self.isLive()) setTimeout(self.refresh, 1000);
             };
     }
 
