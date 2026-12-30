@@ -8,7 +8,7 @@ OctoPrint's own temperature graph only shows the last few minutes. This plugin r
 
 - **Records temperatures** for the nozzle, bed and any other sensor your printer reports, averaged over 10 seconds and kept for 30 days (both adjustable).
 - **Tags every print**: start, stop, pauses, and how it ended: finished, cancelled (with how far it got), failed (with the reason), or interrupted if OctoPrint restarted during it.
-- **Adds a Temperature history tab** with a chart for 6 hours, 24 hours, 7 days or 30 days. Each print is a numbered band from its start to its stop (orange if it was cancelled or failed), with a table of prints and their times below.
+- **Adds a Temps tab** with a chart for 6 hours, 24 hours, 7 days or 30 days. Each print is a numbered band from its start to its stop (orange if it was cancelled or failed), with a table of prints and their times below.
 - **Exports CSV** with one row per reading and the print that was running at the time.
 - **Provides a JSON endpoint** (`/plugin/temphistory/history?start=&end=&points=`) for other plugins and dashboards.
 
@@ -32,7 +32,7 @@ Only users allowed to see the printer's status can view the history.
    ```
 
 2. Connect your printer. Recording starts as soon as OctoPrint receives temperatures.
-3. Open the **Temperature history** tab.
+3. Open the **Temps** tab. If your OctoPrint has more tabs than fit in one row, OctoPrint moves the last ones into the ☰ menu at the right end of the tab bar.
 
 Settings (**Settings → Temperature History**): how often readings are averaged (2–300 seconds, default 10) and how many days to keep (default 30).
 

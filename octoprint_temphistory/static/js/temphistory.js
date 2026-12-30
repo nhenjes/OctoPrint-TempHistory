@@ -99,6 +99,9 @@ $(function () {
         ];
         self.range = ko.observable(86400);
         self.loading = ko.observable(false);
+        // False until the first answer arrives, so the chart says "Loading" rather
+        // than "nothing recorded" (or nothing at all) while the first request runs.
+        self.loaded = ko.observable(false);
         self.error = ko.observable("");
         self.width = ko.observable(900);
         self.height = 300;
@@ -120,6 +123,21 @@ $(function () {
         self.view = null;
         self.visible = false;
         self.timer = undefined;
+
+        self.rangeLabel = ko.pureComputed(function () {
+            var r = _.find(self.ranges, function (r) { return r.seconds === self.range(); });
+            return r ? r.label : "";
+        });
+
+        // The next longer range, offered when this one has nothing in it.
+        self.longerRange = ko.pureComputed(function () {
+            return _.find(self.ranges, function (r) { return r.seconds > self.range(); }) || null;
+        });
+
+        self.showLonger = function () {
+            var r = self.longerRange();
+            if (r) self.setRange(r.seconds);
+        };
 
         self.exportUrl = ko.pureComputed(function () {
             var end = Math.floor(Date.now() / 1000);
@@ -152,6 +170,7 @@ $(function () {
                     self.error("Could not load the temperature history (" + (xhr && xhr.status) + ").");
                 })
                 .always(function () {
+                    self.loaded(true);
                     self.loading(false);
                 });
         };

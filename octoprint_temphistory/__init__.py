@@ -213,7 +213,7 @@ class TempHistoryPlugin(octoprint.plugin.StartupPlugin,
 
     def get_template_configs(self):
         return [
-            dict(type="tab", name="Temperature history", custom_bindings=True),
+            dict(type="tab", name="Temps", custom_bindings=True),
             dict(type="settings", custom_bindings=False),
         ]
 
