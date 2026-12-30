@@ -4,11 +4,31 @@
 </div>
 <div id="temphistory">
     <div class="temphistory-toolbar">
-        <div class="btn-group" role="group" aria-label="Time range" data-bind="foreach: ranges">
-            <button type="button" class="btn" data-bind="text: label, css: { active: $parent.range() === seconds }, attr: { 'aria-pressed': $parent.range() === seconds ? 'true' : 'false' }, click: function () { $parent.setRange(seconds); }"></button>
+        <div class="btn-group" role="group" aria-label="Move the time window">
+            <button type="button" class="btn btn-small" title="Earlier" aria-label="Earlier" data-bind="click: stepBack"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-small" title="Later" aria-label="Later" data-bind="click: stepForward, enable: !isLive()"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
         </div>
-        <button type="button" class="btn" data-bind="click: refresh, enable: !loading()"><i class="fas fa-sync" aria-hidden="true"></i> Refresh</button>
-        <a class="btn" data-bind="attr: { href: exportUrl }"><i class="fas fa-download" aria-hidden="true"></i> Export CSV</a>
+        <div class="btn-group" role="group" aria-label="Time range" data-bind="foreach: ranges">
+            <button type="button" class="btn btn-small" data-bind="text: label, css: { active: $parent.isPreset(seconds) }, attr: { 'aria-pressed': $parent.isPreset(seconds) ? 'true' : 'false' }, click: function () { $parent.setRange(seconds); }"></button>
+        </div>
+        <button type="button" class="btn btn-small" data-bind="click: openCustom, css: { active: customOpen() || (custom() && !zoom()) }, attr: { 'aria-expanded': customOpen() ? 'true' : 'false' }">Custom…</button>
+        <button type="button" class="btn btn-small" title="Refresh" aria-label="Refresh" data-bind="click: refresh, enable: !loading()"><i class="fas fa-sync" aria-hidden="true"></i></button>
+        <a class="btn btn-small" title="Export the readings shown as a CSV file" data-bind="attr: { href: exportUrl }"><i class="fas fa-download" aria-hidden="true"></i> CSV</a>
+    </div>
+
+    <form class="form-inline temphistory-custom" data-bind="visible: customOpen, submit: applyCustom">
+        <label>From <input type="datetime-local" class="input-medium" data-bind="value: customFrom"></label>
+        <label>To <input type="datetime-local" class="input-medium" data-bind="value: customTo"></label>
+        <button type="submit" class="btn btn-primary">Show</button>
+        <span class="text-error" data-bind="visible: customError, text: customError"></span>
+    </form>
+
+    <div class="temphistory-window" data-bind="visible: zoom() || windowText()">
+        <!-- ko if: zoom -->
+        <span class="label label-info" data-bind="text: zoom().name"></span>
+        <button type="button" class="btn btn-mini" data-bind="click: unzoom"><i class="fas fa-times" aria-hidden="true"></i> Back</button>
+        <!-- /ko -->
+        <span class="muted" data-bind="visible: !zoom(), text: windowText"></span>
     </div>
 
     <p class="text-error" data-bind="visible: error, text: error"></p>
@@ -20,10 +40,10 @@
     <div class="temphistory-plot">
     <div class="temphistory-placeholder muted" data-bind="visible: !hasData() && (loading() || !loaded())">Loading temperatures…</div>
     <div class="temphistory-placeholder" data-bind="visible: loaded() && !loading() && !hasData() && !error()">
-        <p class="muted">Nothing recorded in the last <span data-bind="text: rangeLabel"></span>. The printer was off or not connected.</p>
+        <p class="muted" data-bind="text: emptyText"></p>
         <button type="button" class="btn btn-small" data-bind="visible: longerRange, click: showLonger">Show the last <span data-bind="text: longerRange() ? longerRange().label : ''"></span></button>
     </div>
-    <svg class="temphistory-chart" role="img" tabindex="0" preserveAspectRatio="none" data-bind="attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }, event: { pointermove: onPointer, pointerdown: onPointer, pointerleave: onPointerLeave, keydown: onKey, focus: onFocus, blur: onBlur }">
+    <svg class="temphistory-chart" role="img" tabindex="0" preserveAspectRatio="none" data-bind="attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }, event: { pointermove: onPointer, pointerdown: onPointer, click: onChartClick, pointerleave: onPointerLeave, keydown: onKey, focus: onFocus, blur: onBlur }">
         <g data-bind="foreach: gridLines">
             <line x1="0" stroke="#e5e5e5" data-bind="attr: { y1: y, y2: y, x2: $parent.width() }"></line>
         </g>
@@ -62,6 +82,7 @@
             </div>
         </div>
         <div class="muted" data-bind="visible: printText, text: printText"></div>
+        <div class="muted" data-bind="visible: zoomHint">Click or press Enter to zoom to this print</div>
         <!-- /ko -->
     </div>
     </div>
@@ -73,7 +94,7 @@
         <tbody data-bind="foreach: prints">
             <tr>
                 <td data-bind="text: number"></td>
-                <td data-bind="text: name, attr: { title: path }"></td>
+                <td><a href="#" data-bind="text: name, attr: { title: 'Zoom the chart to ' + (path || name) }, click: $parent.zoomToPrint"></a></td>
                 <td data-bind="text: startedText"></td>
                 <td data-bind="text: endedText"></td>
                 <td data-bind="text: resultText"></td>
@@ -84,6 +105,9 @@
 
 <style>
 #temphistory_mode { margin-bottom: 8px; }
+#temphistory .temphistory-custom { margin-bottom: 10px; }
+#temphistory .temphistory-custom label { margin-right: 8px; }
+#temphistory .temphistory-window { margin-bottom: 6px; display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .temphistory-collapsed { height: 0; overflow: hidden; visibility: hidden; margin: 0; }
 #temphistory .temphistory-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 #temphistory .temphistory-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 4px; font-size: 12px; }
