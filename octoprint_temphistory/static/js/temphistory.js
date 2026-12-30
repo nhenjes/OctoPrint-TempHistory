@@ -79,10 +79,30 @@ $(function () {
         });
     }
 
+    var MODE_KEY = "temphistory.mode";
+
+    function readMode() {
+        try {
+            return window.localStorage.getItem(MODE_KEY) === "history" ? "history" : "live";
+        } catch (e) {
+            return "live";
+        }
+    }
+
+    function saveMode(mode) {
+        try {
+            window.localStorage.setItem(MODE_KEY, mode);
+        } catch (e) {
+            // private browsing or storage turned off: the choice just isn't remembered
+        }
+    }
+
     function TempHistoryViewModel(parameters) {
         var self = this;
         self.loginState = parameters[0];
         self.access = parameters[1];
+        self.settings = parameters[2];
+        self.temperature = parameters[3];
 
         // The permission the server checks. Not loginState.isUser(): that only means
         // "in the Users group", and an admin added from the command line isn't.
@@ -99,6 +119,9 @@ $(function () {
         ];
         self.range = ko.observable(86400);
         self.loading = ko.observable(false);
+        // False until the first answer arrives, so the chart says "Loading" rather
+        // than "nothing recorded" (or nothing at all) while the first request runs.
+        self.loaded = ko.observable(false);
         self.error = ko.observable("");
         self.width = ko.observable(900);
         self.height = 300;
@@ -119,7 +142,30 @@ $(function () {
         self.hover = ko.observable(null);
         self.view = null;
         self.visible = false;
+        // Where the chart lives: "temperature" (moved into OctoPrint's Temperature
+        // tab, with a Live | History switch) or "tab" (its own Temps tab).
+        self.placement = "tab";
+        self.currentTab = undefined;
+        self.hasLiveGraph = ko.observable(false);
+        self.mode = ko.observable(readMode());
+        self.showLive = function () { self.setMode("live"); };
+        self.showHistory = function () { self.setMode("history"); };
         self.timer = undefined;
+
+        self.rangeLabel = ko.pureComputed(function () {
+            var r = _.find(self.ranges, function (r) { return r.seconds === self.range(); });
+            return r ? r.label : "";
+        });
+
+        // The next longer range, offered when this one has nothing in it.
+        self.longerRange = ko.pureComputed(function () {
+            return _.find(self.ranges, function (r) { return r.seconds > self.range(); }) || null;
+        });
+
+        self.showLonger = function () {
+            var r = self.longerRange();
+            if (r) self.setRange(r.seconds);
+        };
 
         self.exportUrl = ko.pureComputed(function () {
             var end = Math.floor(Date.now() / 1000);
@@ -152,6 +198,7 @@ $(function () {
                     self.error("Could not load the temperature history (" + (xhr && xhr.status) + ").");
                 })
                 .always(function () {
+                    self.loaded(true);
                     self.loading(false);
                 });
         };
@@ -380,9 +427,81 @@ $(function () {
                           : {left: "calc(" + pct + "% + 12px)", right: "auto"};
         });
 
+        self.isShown = function () {
+            if (self.placement === "temperature") {
+                return self.currentTab === "#temp" && self.mode() === "history";
+            }
+            return self.currentTab === "#tab_plugin_temphistory";
+        };
+
         self.onAfterTabChange = function (current) {
-            self.visible = current === "#tab_plugin_temphistory";
+            self.currentTab = current;
+            self.visible = self.isShown();
             if (self.visible) self.refresh();
+        };
+
+        self.setMode = function (mode) {
+            if (self.placement !== "temperature" || !self.hasLiveGraph()) mode = "history";
+            self.mode(mode);
+            saveMode(mode);
+            self.applyMode();
+            self.visible = self.isShown();
+            if (self.visible) self.refresh();
+        };
+
+        // Shows either OctoPrint's live graph or the history in the Temperature tab.
+        // The live graph is collapsed rather than hidden: its plotting library can't
+        // draw into an element with no width, which display: none would give it.
+        self.applyMode = function () {
+            if (self.placement !== "temperature") return;
+            var history = self.mode() === "history";
+            var graphRow = $("#temperature-graph").closest(".row-fluid");
+            graphRow.toggleClass("temphistory-collapsed", history);
+            // the wrench menu above the graph only has options for the live graph
+            graphRow.prev(".row-fluid").children(".dropdown").toggle(!history);
+            $("#temphistory").toggle(history);
+            if (!history && self.temperature && self.temperature.initOrUpdate) {
+                setTimeout(self.temperature.initOrUpdate, 0);
+            }
+        };
+
+        // OctoPrint has no slot for plugins inside its Temperature tab, so the chart
+        // is moved there once every view model is bound (moving it earlier would let
+        // the Temperature tab's own bindings run over it). If the tab isn't where it
+        // is expected, the chart stays in its own Temps tab.
+        self.moveIntoTemperatureTab = function () {
+            var ownTab = self.settings.settings.plugins.temphistory.own_tab;
+            var temp = $("#temp");
+            var chart = $("#temphistory");
+            if ((ownTab && ownTab()) || !temp.length || !chart.length) return false;
+
+            var graphRow = $("#temperature-graph").closest(".row-fluid");
+            self.hasLiveGraph(graphRow.length > 0);
+            var toggle = $("#temphistory_mode").detach();
+            if (graphRow.length) {
+                // on the same row as OctoPrint's wrench menu, if it's there
+                var menuRow = graphRow.prev(".row-fluid");
+                if (menuRow.length) menuRow.prepend(toggle);
+                else graphRow.before(toggle);
+                graphRow.after(chart);
+                toggle.show();
+            } else {
+                // The live graph is turned off in OctoPrint's settings: just the history.
+                temp.prepend(chart);
+            }
+            $("#tab_plugin_temphistory_link").hide();
+            self.placement = "temperature";
+            if (!self.hasLiveGraph()) self.mode("history");
+            self.applyMode();
+            // let OctoPrint's tab bar re-check which tabs fit now that one is gone
+            $(window).trigger("resize");
+            return true;
+        };
+
+        self.onAllBound = function () {
+            self.moveIntoTemperatureTab();
+            self.currentTab = OctoPrint.coreui.selectedTab;
+            self.visible = self.isShown();
         };
 
         // The tab can already be open when the page loads, before OctoPrint knows
@@ -415,7 +534,7 @@ $(function () {
 
     OCTOPRINT_VIEWMODELS.push({
         construct: TempHistoryViewModel,
-        dependencies: ["loginStateViewModel", "accessViewModel"],
+        dependencies: ["loginStateViewModel", "accessViewModel", "settingsViewModel", "temperatureViewModel"],
         elements: ["#tab_plugin_temphistory"]
     });
 });

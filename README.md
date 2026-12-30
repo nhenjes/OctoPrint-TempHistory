@@ -8,7 +8,7 @@ OctoPrint's own temperature graph only shows the last few minutes. This plugin r
 
 - **Records temperatures** for the nozzle, bed and any other sensor your printer reports, averaged over 10 seconds and kept for 30 days (both adjustable).
 - **Tags every print**: start, stop, pauses, and how it ended: finished, cancelled (with how far it got), failed (with the reason), or interrupted if OctoPrint restarted during it.
-- **Adds a Temperature history tab** with a chart for 6 hours, 24 hours, 7 days or 30 days. Each print is a numbered band from its start to its stop (orange if it was cancelled or failed), with a table of prints and their times below.
+- **Adds a History view to OctoPrint's Temperature tab**, behind a **Live | History** switch above the graph. Live is OctoPrint's usual graph; History is a chart for 6 hours, 24 hours, 7 days or 30 days. Each print is a numbered band from its start to its stop (orange if it was cancelled or failed), with a table of prints and their times below.
 - **Exports CSV** with one row per reading and the print that was running at the time.
 - **Provides a JSON endpoint** (`/plugin/temphistory/history?start=&end=&points=`) for other plugins and dashboards.
 
@@ -32,9 +32,9 @@ Only users allowed to see the printer's status can view the history.
    ```
 
 2. Connect your printer. Recording starts as soon as OctoPrint receives temperatures.
-3. Open the **Temperature history** tab.
+3. Open the **Temperature** tab and click **History** above the graph. It remembers your choice in this browser.
 
-Settings (**Settings → Temperature History**): how often readings are averaged (2–300 seconds, default 10) and how many days to keep (default 30).
+Settings (**Settings → Temperature History**): how often readings are averaged (2–300 seconds, default 10), how many days to keep (default 30), and **Show as its own tab instead**, which puts the history in a separate **Temps** tab (reload the page after changing it). If your OctoPrint has more tabs than fit in one row, OctoPrint moves the last ones into the ☰ menu at the right end of the tab bar.
 
 ## Storage and SD card wear
 
@@ -43,6 +43,7 @@ Readings are averaged in memory and written to the database once a minute in a s
 ## How it behaves
 
 - **Printer off or disconnected:** nothing is recorded, and the chart leaves a gap.
+- **Temperature tab not where the plugin expects it** (for example a theme or another plugin replaced it): the history shows in its own **Temps** tab instead. If OctoPrint's live graph is turned off, the Temperature tab shows only the history.
 - **OctoPrint restarts during a print:** the print is marked *interrupted*, ending at the last reading taken during it.
 - **A cancel followed by a failure:** OctoPrint can report both for the same print. The plugin keeps it as *cancelled*.
 

@@ -50,7 +50,7 @@ class TempHistoryPlugin(octoprint.plugin.StartupPlugin,
     # ---- lifecycle ----
 
     def get_settings_defaults(self):
-        return dict(interval=st.INTERVAL_DEFAULT, retention_days=st.RETENTION_DEFAULT)
+        return dict(interval=st.INTERVAL_DEFAULT, retention_days=st.RETENTION_DEFAULT, own_tab=False)
 
     def get_settings_version(self):
         return 1
@@ -213,7 +213,7 @@ class TempHistoryPlugin(octoprint.plugin.StartupPlugin,
 
     def get_template_configs(self):
         return [
-            dict(type="tab", name="Temperature history", custom_bindings=True),
+            dict(type="tab", name="Temps", custom_bindings=True),
             dict(type="settings", custom_bindings=False),
         ]
 

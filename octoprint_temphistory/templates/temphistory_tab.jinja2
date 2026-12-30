@@ -1,3 +1,7 @@
+<div id="temphistory_mode" class="btn-group temphistory-mode" role="group" aria-label="Temperature graph" style="display: none">
+    <button type="button" class="btn btn-small" data-bind="css: { active: mode() === 'live' }, attr: { 'aria-pressed': mode() === 'live' ? 'true' : 'false' }, click: showLive">Live</button>
+    <button type="button" class="btn btn-small" data-bind="css: { active: mode() === 'history' }, attr: { 'aria-pressed': mode() === 'history' ? 'true' : 'false' }, click: showHistory">History</button>
+</div>
 <div id="temphistory">
     <div class="temphistory-toolbar">
         <div class="btn-group" role="group" aria-label="Time range" data-bind="foreach: ranges">
@@ -14,6 +18,11 @@
     </div>
 
     <div class="temphistory-plot">
+    <div class="temphistory-placeholder muted" data-bind="visible: !hasData() && (loading() || !loaded())">Loading temperatures…</div>
+    <div class="temphistory-placeholder" data-bind="visible: loaded() && !loading() && !hasData() && !error()">
+        <p class="muted">Nothing recorded in the last <span data-bind="text: rangeLabel"></span>. The printer was off or not connected.</p>
+        <button type="button" class="btn btn-small" data-bind="visible: longerRange, click: showLonger">Show the last <span data-bind="text: longerRange() ? longerRange().label : ''"></span></button>
+    </div>
     <svg class="temphistory-chart" role="img" tabindex="0" preserveAspectRatio="none" data-bind="attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }, event: { pointermove: onPointer, pointerdown: onPointer, pointerleave: onPointerLeave, keydown: onKey, focus: onFocus, blur: onBlur }">
         <g data-bind="foreach: gridLines">
             <line x1="0" stroke="#e5e5e5" data-bind="attr: { y1: y, y2: y, x2: $parent.width() }"></line>
@@ -56,7 +65,6 @@
         <!-- /ko -->
     </div>
     </div>
-    <p class="muted" data-bind="visible: !loading() && !hasData()">No temperatures recorded in this range yet. Readings are saved while the printer is connected.</p>
 
     <h4>Prints in this range</h4>
     <p class="muted" data-bind="visible: prints().length === 0">No prints in this range.</p>
@@ -75,10 +83,14 @@
 </div>
 
 <style>
+#temphistory_mode { margin-bottom: 8px; }
+.temphistory-collapsed { height: 0; overflow: hidden; visibility: hidden; margin: 0; }
 #temphistory .temphistory-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 #temphistory .temphistory-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 4px; font-size: 12px; }
 #temphistory .temphistory-chart { width: 100%; height: 300px; display: block; cursor: crosshair; touch-action: pan-y; }
 #temphistory .temphistory-plot { position: relative; }
+#temphistory .temphistory-placeholder { position: absolute; top: 0; left: 0; right: 0; bottom: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 16px; z-index: 1; }
+#temphistory .temphistory-placeholder p { margin-bottom: 8px; }
 #temphistory .temphistory-readout { position: absolute; top: 32px; min-width: 170px; max-width: 60%; padding: 6px 9px; background: #fff; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); font-size: 12px; line-height: 1.5; pointer-events: none; z-index: 2; }
 #temphistory .temphistory-readout-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 #temphistory .temphistory-readout-value { font-weight: bold; font-variant-numeric: tabular-nums; }

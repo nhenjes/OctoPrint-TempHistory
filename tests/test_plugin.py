@@ -71,6 +71,9 @@ class PluginTests(unittest.TestCase):
         self.mod.__plugin_load__()
         self.assertIn("octoprint.plugin.softwareupdate.check_config", self.mod.__plugin_hooks__)
 
+    def test_history_goes_in_the_temperature_tab_by_default(self):
+        self.assertIs(self.plugin.get_settings_defaults()["own_tab"], False)
+
     def test_web_files_exist(self):
         pkg = os.path.join(_ROOT, "octoprint_temphistory")
         for path in self.plugin.get_assets()["js"]:
