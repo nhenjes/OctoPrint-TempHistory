@@ -64,7 +64,7 @@ The tests' stand-ins for OctoPrint's file manager and printer only offer functio
 Before releasing, install the plugin in a real OctoPrint and check that:
 
 - OctoPrint's log shows `Recording temperature history to …` and no errors from the plugin
-- with the printer connected, the **Temperature history** tab shows readings after a minute or two
+- with the printer connected, **Temperature → History** shows readings after a minute or two
 - a short print shows up as a band and in the table with the right start, stop and result, including a cancelled one
 
 ## Releasing (maintainer)
