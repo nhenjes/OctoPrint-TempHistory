@@ -18,6 +18,9 @@ $(function () {
     };
     var BAND_OK = "rgba(22, 23, 26, 0.08)";
     var BAND_BAD = "rgba(180, 72, 15, 0.16)";
+    // the same bands, darker, for the print under the pointer or the table row hovered
+    var BAND_OK_HOVER = "rgba(22, 23, 26, 0.18)";
+    var BAND_BAD_HOVER = "rgba(180, 72, 15, 0.32)";
     // Print numbers sit in their own row above the plot, so they never cover the
     // top temperature label.
     var TOP = 30;
@@ -180,6 +183,26 @@ $(function () {
         self.zoom = ko.observable(null);
         self.isLive = ko.pureComputed(function () { return self.endAt() === null; });
 
+        // The print highlighted on the chart and in the table: the table row the
+        // pointer is over, else the one under the chart's readout. Only while
+        // clicking would zoom to it.
+        self.rowHover = ko.observable(null);
+        self.highlighted = ko.pureComputed(function () {
+            if (self.zoom()) return null;
+            if (self.rowHover() !== null) return self.rowHover();
+            var h = self.hover();
+            return h && h.zoomHint ? h.printNumber : null;
+        });
+        self.onRowEnter = function (row) { self.rowHover(row.number); return true; };
+        self.onRowLeave = function () { self.rowHover(null); return true; };
+        self.onRowKey = function (row, event) {
+            if (event.key === "Enter" || event.key === " ") {
+                self.zoomToPrint(row);
+                return false;
+            }
+            return true;
+        };
+
         self.windowEnd = function () {
             return self.endAt() === null ? Math.floor(Date.now() / 1000) : self.endAt();
         };
@@ -245,6 +268,7 @@ $(function () {
             var margin = Math.max(120, Math.round((ended - p.started) * 0.05));
             var back = self.zoom() ? self.zoom().back
                                    : {range: self.range(), endAt: self.endAt(), custom: self.custom()};
+            self.rowHover(null);
             self.zoom({number: p.number, name: p.name, back: back});
             self.showWindow(ended - p.started + 2 * margin, ended + margin, true);
         };
@@ -397,7 +421,8 @@ $(function () {
                     number: i + 1,
                     x: x(started),
                     w: Math.max(3, x(ended) - x(started)),
-                    fill: bad ? BAND_BAD : BAND_OK
+                    fill: bad ? BAND_BAD : BAND_OK,
+                    hoverFill: bad ? BAND_BAD_HOVER : BAND_OK_HOVER
                 });
                 var result = OUTCOME_TEXT[p.outcome] || p.outcome;
                 if (p.detail) result += " " + p.detail;
@@ -499,6 +524,7 @@ $(function () {
                 printText: during.length ? "Print " + during[during.length - 1].number + ": " +
                     during[during.length - 1].name : "",
                 zoomHint: during.length > 0 && !self.zoom() && self.lastPointerType !== "touch",
+                printNumber: during.length ? during[during.length - 1].number : null,
                 // Keep the box inside the chart: to the left of the line on the right half.
                 flip: cx > v.w / 2
             });
