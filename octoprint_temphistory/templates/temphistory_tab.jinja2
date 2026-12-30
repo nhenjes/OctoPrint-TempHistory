@@ -43,12 +43,12 @@
         <p class="muted" data-bind="text: emptyText"></p>
         <button type="button" class="btn btn-small" data-bind="visible: longerRange, click: showLonger">Show the last <span data-bind="text: longerRange() ? longerRange().label : ''"></span></button>
     </div>
-    <svg class="temphistory-chart" role="img" tabindex="0" preserveAspectRatio="none" data-bind="attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }, event: { pointermove: onPointer, pointerdown: onPointer, click: onChartClick, pointerleave: onPointerLeave, keydown: onKey, focus: onFocus, blur: onBlur }">
+    <svg class="temphistory-chart" role="img" tabindex="0" preserveAspectRatio="none" data-bind="css: { 'temphistory-clickable': hover() && hover().zoomHint }, attr: { viewBox: '0 0 ' + width() + ' ' + height, 'aria-label': chartLabel }, event: { pointermove: onPointer, pointerdown: onPointer, click: onChartClick, pointerleave: onPointerLeave, keydown: onKey, focus: onFocus, blur: onBlur }">
         <g data-bind="foreach: gridLines">
             <line x1="0" stroke="#e5e5e5" data-bind="attr: { y1: y, y2: y, x2: $parent.width() }"></line>
         </g>
         <g data-bind="foreach: bands">
-            <rect data-bind="attr: { x: x, width: w, y: $parent.plotTop, height: $parent.height - $parent.plotTop - $parent.plotBottom, fill: fill }"></rect>
+            <rect data-bind="attr: { x: x, width: w, y: $parent.plotTop, height: $parent.height - $parent.plotTop - $parent.plotBottom, fill: $parent.highlighted() === number ? hoverFill : fill }"></rect>
         </g>
         <g data-bind="foreach: bandLabels">
             <text font-size="11" font-weight="bold" text-anchor="middle" fill="#222" data-bind="attr: { x: x, y: 14 }, text: text"></text>
@@ -92,9 +92,9 @@
     <table class="table table-condensed" data-bind="visible: prints().length > 0">
         <thead><tr><th scope="col">#</th><th scope="col">File</th><th scope="col">Started</th><th scope="col">Stopped</th><th scope="col">Result</th></tr></thead>
         <tbody data-bind="foreach: prints">
-            <tr>
+            <tr class="temphistory-print-row" tabindex="0" data-bind="css: { 'temphistory-row-highlight': $parent.highlighted() === number, 'temphistory-print-row-zoomable': !$parent.zoom() }, attr: { title: $parent.zoom() ? path : 'Zoom the chart to ' + name, 'aria-label': ($parent.zoom() ? '' : 'Zoom the chart to print ') + number + ': ' + name }, click: function () { if (!$parent.zoom()) $parent.zoomToPrint($data); }, event: { mouseenter: $parent.onRowEnter, mouseleave: $parent.onRowLeave, keydown: function (d, e) { return $parent.zoom() ? true : $parent.onRowKey(d, e); } }">
                 <td data-bind="text: number"></td>
-                <td><a href="#" data-bind="text: name, attr: { title: 'Zoom the chart to ' + (path || name) }, click: $parent.zoomToPrint"></a></td>
+                <td data-bind="text: name"></td>
                 <td data-bind="text: startedText"></td>
                 <td data-bind="text: endedText"></td>
                 <td data-bind="text: resultText"></td>
@@ -105,6 +105,10 @@
 
 <style>
 #temphistory_mode { margin-bottom: 8px; }
+#temphistory .temphistory-chart.temphistory-clickable { cursor: pointer; }
+#temphistory .temphistory-print-row-zoomable { cursor: pointer; }
+#temphistory .temphistory-print-row-zoomable:focus { outline: 2px solid #08c; outline-offset: -2px; }
+#temphistory .temphistory-row-highlight > td { background-color: #f0f0f0; }
 #temphistory .temphistory-custom { margin-bottom: 10px; }
 #temphistory .temphistory-custom label { margin-right: 8px; }
 #temphistory .temphistory-window { margin-bottom: 6px; display: flex; align-items: center; gap: 8px; min-height: 22px; }
