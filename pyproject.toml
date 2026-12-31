@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "OctoPrint-TempHistory"
-version = "0.1.0"
+version = "0.1.1"
 description = "Records printer temperatures over time and marks when each print started and stopped"
 readme = "README.md"
 authors = [{name = "Nate Henjes", email = "opensource.backlit538@slmail.me"}]
