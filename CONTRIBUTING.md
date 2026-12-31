@@ -70,7 +70,7 @@ Before releasing, install the plugin in a real OctoPrint and check that:
 ## Releasing (maintainer)
 
 1. Merge the release-ready changes into `main` through a pull request.
-2. Bump `plugin_version` in `setup.py` in that pull request.
+2. Bump `version` in `pyproject.toml` in that pull request.
 3. After merging, tag the release on `main` **without a `v` prefix** (OctoPrint's updater downloads `archive/<tag>.zip`):
 
    ```

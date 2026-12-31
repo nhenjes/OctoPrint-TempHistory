@@ -272,6 +272,8 @@ def csv_lines(rows, prints):
 
 
 __plugin_name__ = "Temperature History"
+# OctoPrint can't read the author from a package built with pyproject.toml.
+__plugin_author__ = __author__
 __plugin_pythoncompat__ = ">=3.7,<4"
 
 
