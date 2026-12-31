@@ -48,7 +48,8 @@ def params():
 
 	zip_safe = False
 
-	install_requires = [r for r in open("requirements.txt").read().split("\n") if r.strip()]
+	# Don't list OctoPrint here: installing the plugin could then change the installed OctoPrint version.
+	install_requires = []
 
 	python_requires = ">=3.7,<4"
 
