@@ -134,8 +134,8 @@ class PluginTests(unittest.TestCase):
         return app.test_client()
 
     def _allow(self, allowed=True):
-        from octoprint.access.permissions import Permissions
-        return mock.patch.object(type(Permissions.STATUS), "can", return_value=allowed)
+        # The permission decorators check the request's identity through IdentityContext.
+        return mock.patch("octoprint.vendor.flask_principal.IdentityContext.can", return_value=allowed)
 
     def test_history_returns_series_and_prints(self):
         self.at(1000000 - 600, "PrintStarted", name="a.gcode", path="a.gcode", origin="local")
@@ -150,9 +150,11 @@ class PluginTests(unittest.TestCase):
         self.assertTrue(data["sensors"]["tool0"])
         self.assertEqual(data["prints"][0]["outcome"], "printing")
 
-    def test_history_needs_permission(self):
+    def test_endpoints_need_the_status_permission(self):
         with self._allow(False):
-            self.assertEqual(self._client().get("/history").status_code, 403)
+            client = self._client()
+            self.assertEqual(client.get("/history").status_code, 403)
+            self.assertEqual(client.get("/export.csv").status_code, 403)
 
     def test_history_rejects_bad_ranges(self):
         with self._allow():
