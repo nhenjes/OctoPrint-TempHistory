@@ -9,7 +9,9 @@ import datetime
 import os
 import time
 
+import flask
 import octoprint.plugin
+from octoprint.access.permissions import Permissions
 
 from . import store as st
 
@@ -164,7 +166,6 @@ class TempHistoryPlugin(octoprint.plugin.StartupPlugin,
         return True
 
     def _range(self):
-        import flask
         now = int(self._clock())
         try:
             end = int(float(flask.request.args.get("end", now)))
@@ -176,18 +177,14 @@ class TempHistoryPlugin(octoprint.plugin.StartupPlugin,
         start = max(start, end - MAX_RANGE_SECONDS)
         return start, end
 
-    def _require_status(self):
-        import flask
-        from octoprint.access.permissions import Permissions
-        if not Permissions.STATUS.can():
-            flask.abort(403)
+    def _require_store(self):
         if self._store is None:
             flask.abort(503, description="Temperature history is still starting up")
 
     @octoprint.plugin.BlueprintPlugin.route("/history", methods=["GET"])
+    @Permissions.STATUS.require(403)
     def api_history(self):
-        import flask
-        self._require_status()
+        self._require_store()
         start, end = self._range()
         self._recorder.flush(include_current=True)
         points = st.clamp_points(flask.request.args.get("points"))
@@ -196,9 +193,9 @@ class TempHistoryPlugin(octoprint.plugin.StartupPlugin,
                              sensors=series["sensors"], prints=self._store.prints(start, end))
 
     @octoprint.plugin.BlueprintPlugin.route("/export.csv", methods=["GET"])
+    @Permissions.STATUS.require(403)
     def api_export(self):
-        import flask
-        self._require_status()
+        self._require_store()
         start, end = self._range()
         self._recorder.flush(include_current=True)
         rows = self._store.samples(start, end)
